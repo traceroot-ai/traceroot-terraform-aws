@@ -19,3 +19,13 @@ jobs:
         run: |
           terraform init -backend=false
           terraform validate
+
+  checks:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python tests/check_ecr_output.py
+      - run: python tests/check_helm_chart_version.py
