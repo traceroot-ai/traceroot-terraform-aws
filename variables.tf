@@ -86,6 +86,24 @@ variable "cache_node_type" {
   default     = "cache.t4g.micro"
 }
 
+# --- Database network access (RDS + ElastiCache) ---
+variable "restrict_database_ingress_to_cluster" {
+  description = "When false (default), Postgres (5432) and Redis (6379) accept connections from anywhere in vpc_cidr, so a bastion, VPN or other host in the VPC can reach them. When true, they accept connections only from the EKS cluster's primary security group, which Fargate pods carry by default, plus database_additional_ingress_security_group_ids; anything else in the VPC, including pods given their own security group, is refused. Before turning this on, list every non-pod client that reaches the databases and add its security group to database_additional_ingress_security_group_ids. Switching updates the security groups' rules in place; the databases are not replaced."
+  type        = bool
+  default     = false
+}
+
+variable "database_additional_ingress_security_group_ids" {
+  description = "Extra security groups (e.g. a bastion's) allowed to reach Postgres (5432) and Redis (6379). Applied whether or not restrict_database_ingress_to_cluster is on."
+  type        = list(string)
+  default     = []
+
+  validation {
+    condition     = alltrue([for id in var.database_additional_ingress_security_group_ids : can(regex("^sg-[0-9a-f]+$", id))])
+    error_message = "database_additional_ingress_security_group_ids must contain security group IDs (sg-...)."
+  }
+}
+
 # --- S3 ---
 variable "ingest_batch_expiration_days" {
   description = "Days to keep staged ingest batches (objects under events/ingest/ in the S3 bucket) before they expire. Objects under events/otel/ are not expired."

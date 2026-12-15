@@ -15,10 +15,11 @@ resource "aws_security_group" "redis" {
   vpc_id      = module.vpc.vpc_id
 
   ingress {
-    from_port   = 6379
-    to_port     = 6379
-    protocol    = "tcp"
-    cidr_blocks = [var.vpc_cidr]
+    from_port       = 6379
+    to_port         = 6379
+    protocol        = "tcp"
+    cidr_blocks     = local.database_ingress_cidr_blocks
+    security_groups = local.database_ingress_security_group_ids
   }
 
   tags = local.tags

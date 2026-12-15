@@ -119,6 +119,26 @@ output: add them where that name's zone lives, then apply again to attach the ce
 is issued. `mcp_openai_apps_challenge` and `mcp_google_connected_apps_tokens` serve the
 domain-verification files that the ChatGPT and Gemini app directories check.
 
+## Database network access
+
+By default Postgres (5432) and Redis (6379) accept connections from the whole `vpc_cidr`, so a
+bastion, VPN or other host in the VPC can reach them. `restrict_database_ingress_to_cluster`
+narrows that to the EKS cluster's primary security group, which Fargate pods carry unless they are
+given their own. Anything else that connects to the databases needs its security group listed:
+
+```hcl
+module "traceroot" {
+  # ...
+
+  restrict_database_ingress_to_cluster           = true
+  database_additional_ingress_security_group_ids = ["sg-0123456789abcdef0"] # e.g. a bastion
+}
+```
+
+Turning it on or off changes the rules of the existing security groups in place; the databases and
+their security groups are not replaced. The provider removes the old rules before adding the new
+ones, so apply when a moment of refused new connections is acceptable.
+
 ## Requirements
 
 | | |

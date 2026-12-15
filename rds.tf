@@ -11,15 +11,28 @@ resource "aws_db_subnet_group" "postgres" {
   tags       = local.tags
 }
 
+locals {
+  # Sources allowed to reach Postgres and Redis (elasticache.tf uses these too).
+  # They stay in each SG's inline ingress block, so a flip is an in-place rule
+  # change. Don't add standalone rule resources to these SGs: the inline block
+  # owns the rule set and would remove them.
+  database_ingress_cidr_blocks = var.restrict_database_ingress_to_cluster ? [] : [var.vpc_cidr]
+  database_ingress_security_group_ids = concat(
+    var.restrict_database_ingress_to_cluster ? [module.eks.cluster_primary_security_group_id] : [],
+    var.database_additional_ingress_security_group_ids,
+  )
+}
+
 resource "aws_security_group" "postgres" {
   name_prefix = "${var.name}-postgres-"
   vpc_id      = module.vpc.vpc_id
 
   ingress {
-    from_port   = 5432
-    to_port     = 5432
-    protocol    = "tcp"
-    cidr_blocks = [var.vpc_cidr]
+    from_port       = 5432
+    to_port         = 5432
+    protocol        = "tcp"
+    cidr_blocks     = local.database_ingress_cidr_blocks
+    security_groups = local.database_ingress_security_group_ids
   }
 
   tags = local.tags

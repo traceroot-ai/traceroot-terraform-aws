@@ -14,6 +14,7 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false
       - run: terraform validate
+      - run: terraform test
       - name: Validate the example consumes the module cleanly
         working-directory: examples/quickstart
         run: |
