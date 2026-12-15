@@ -195,6 +195,12 @@ variable "mcp_google_connected_apps_tokens" {
   default     = ""
 }
 
+variable "mcp_network_isolation" {
+  description = "Give the MCP server's pods their own security group instead of the cluster one, so they reach only rest, web, DNS, the control plane and HTTPS out, never Postgres, Redis, ClickHouse or other pods. Needs mcp_domain and traceroot_helm_chart_version 1.2.3 or later. Turning it off needs a manual step first (see README)."
+  type        = bool
+  default     = false
+}
+
 variable "web_trusted_proxy_cidrs" {
   description = "Comma-separated CIDRs of the proxies in front of the web app (usually vpc_cidr, where the load balancer lives), so its sign-in and client-registration rate limits key on the real client address. Empty trusts none."
   type        = string

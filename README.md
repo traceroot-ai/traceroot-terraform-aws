@@ -119,6 +119,38 @@ output: add them where that name's zone lives, then apply again to attach the ce
 is issued. `mcp_openai_apps_challenge` and `mcp_google_connected_apps_tokens` serve the
 domain-verification files that the ChatGPT and Gemini app directories check.
 
+`mcp_network_isolation = true` (chart 1.2.3 or later) gives the MCP pods their own security group,
+in place of the cluster one every other pod shares. They can then reach only rest, web, CoreDNS,
+the control plane and HTTPS out (image pulls, webhooks), not Postgres, Redis, ClickHouse or other
+pods. The group's id is the `mcp_security_group_id` output. The cluster group admits the MCP pods
+on DNS (53), 443, and rest's and web's ports, on every pod that has it, so another pod listening on
+one of those ports would be reachable too; today only CoreDNS, rest and web do.
+
+A pod's security group is fixed when the pod starts. Chart 1.2.3 creates the policy before it
+touches the Deployment and puts a checksum of the ids on the pod template, so the apply that turns
+this on replaces the MCP pods itself. If they were not replaced (a chart that lacks the checksum,
+or a failed rollout), restart them:
+
+```sh
+kubectl -n traceroot-<environment> rollout restart deployment/traceroot-mcp
+```
+
+To check, look up the security groups on a pod's network interface:
+
+```sh
+aws ec2 describe-network-interfaces \
+  --filters Name=addresses.private-ip-address,Values=$(kubectl -n traceroot-<environment> get pod -l app=mcp -o jsonpath='{.items[0].status.podIP}') \
+  --query 'NetworkInterfaces[].Groups'
+```
+
+Turning it off: the chart leaves its policy behind when the ids go, and it would keep matching the
+MCP pods, which then fail to start once Terraform deletes the group. Delete the policy first, then
+apply with `mcp_network_isolation = false`, which replaces the pods into the cluster group:
+
+```sh
+kubectl -n traceroot-<environment> delete securitygrouppolicy traceroot-mcp
+```
+
 ## Requirements
 
 | | |

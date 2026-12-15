@@ -91,6 +91,11 @@ output "mcp_url" {
   value       = local.mcp_enabled ? "https://${var.mcp_domain}/mcp" : ""
 }
 
+output "mcp_security_group_id" {
+  description = "Security group the MCP server's pods carry when mcp_network_isolation is on; empty otherwise"
+  value       = local.mcp_isolated ? aws_security_group.mcp[0].id : ""
+}
+
 output "mcp_dns_records" {
   description = "Records to add by hand where mcp_domain's zone lives, when it is outside the app's zone: the certificate validation record, then the hostname pointing at the load balancer. Apply again once the certificate is issued."
   value = local.mcp_enabled && !local.mcp_in_app_zone ? {

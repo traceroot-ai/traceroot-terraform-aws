@@ -5,6 +5,11 @@
 locals {
   app_url = var.domain != "" ? "https://${var.domain}" : ""
 
+  # Service ports passed to the chart; the MCP pods' security group (mcp_network.tf) opens the same ones.
+  web_port  = 3000
+  rest_port = 8000
+  mcp_port  = 8200
+
   # Core application values
   traceroot_values = <<-EOT
 serviceAccount:
@@ -20,7 +25,7 @@ web:
     repository: ${aws_ecr_repository.services["web"].repository_url}
     tag: ${var.image_tag}
   replicas: ${var.web_replicas}
-  port: 3000
+  port: ${local.web_port}
   resources:
     requests:
       cpu: "250m"
@@ -34,7 +39,7 @@ rest:
     repository: ${aws_ecr_repository.services["rest"].repository_url}
     tag: ${var.image_tag}
   replicas: ${var.rest_replicas}
-  port: 8000
+  port: ${local.rest_port}
   resources:
     requests:
       cpu: "1"
@@ -201,6 +206,10 @@ mcp:
     tag: ${var.image_tag}
   openaiAppsChallenge: ${jsonencode(var.mcp_openai_apps_challenge)}
   googleConnectedAppsTokens: ${jsonencode(var.mcp_google_connected_apps_tokens)}
+%{if local.mcp_isolated~}
+  port: ${local.mcp_port}
+  securityGroupIds: ${jsonencode(aws_security_group.mcp[*].id)}
+%{endif~}
 EOT
 
   web_proxy_values = var.web_trusted_proxy_cidrs == "" ? "" : "web:\n  trustedProxyCidrs: ${jsonencode(var.web_trusted_proxy_cidrs)}"
@@ -296,6 +305,7 @@ EOT
   chart_carries_sql_gateway   = try(local._chart_v >= 1001000, true)
   chart_carries_agentid_oauth = try(local._chart_v >= 1001003, true)
   chart_carries_mcp           = try(local._chart_v >= 1002000, true)
+  chart_carries_mcp_sg_policy = try(local._chart_v >= 1002003, true)
 }
 
 resource "helm_release" "traceroot" {
@@ -356,6 +366,14 @@ resource "helm_release" "traceroot" {
       error_message = "mcp_domain requires traceroot chart 1.2.0 or later; ${var.traceroot_helm_chart_version} would silently ignore it."
     }
     precondition {
+      condition     = !var.mcp_network_isolation || local.mcp_enabled
+      error_message = "mcp_network_isolation needs the MCP server deployed (mcp_domain and domain set); without it there are no pods to isolate."
+    }
+    precondition {
+      condition     = !var.mcp_network_isolation || local.chart_carries_mcp_sg_policy
+      error_message = "mcp_network_isolation requires traceroot chart 1.2.3 or later; ${var.traceroot_helm_chart_version} would silently ignore the security group, leaving the MCP pods on the cluster security group."
+    }
+    precondition {
       condition     = var.agentid_oauth_client_id == "" || local.chart_carries_agentid_oauth
       error_message = "agentid_oauth_client_id requires traceroot chart 1.1.3 or later; ${var.traceroot_helm_chart_version} would silently ignore it."
     }
@@ -370,5 +388,9 @@ resource "helm_release" "traceroot" {
     kubernetes_secret.app,
     kubernetes_storage_class.efs,
     aws_acm_certificate_validation.app,
+    # The pods' DNS and their calls to rest and web need these before the policy moves them.
+    aws_vpc_security_group_egress_rule.mcp,
+    aws_vpc_security_group_ingress_rule.mcp,
+    aws_vpc_security_group_ingress_rule.cluster_from_mcp,
   ]
 }
