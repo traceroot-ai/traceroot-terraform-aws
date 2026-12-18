@@ -96,6 +96,18 @@ module "traceroot" {
 In a `.tfvars` file, put the same assignment at the top level. The defaults and accepted values
 are in [`variables.tf`](variables.tf).
 
+## Verify the SQL gateway
+
+To verify the read-only account before deploying the tenant-checked public views, upgrade the chart with your existing application and migration images and set these module inputs:
+
+```hcl
+traceroot_helm_chart_version = "1.2.3"
+enable_sql_gateway           = true
+verify_sql_gateway           = true
+```
+
+The verification hook checks the effective settings for the gateway account and confirms the query-cache lock in its settings profile. A failed check fails the Helm install or upgrade. The hook is opt-in.
+
 ## Hosted MCP server
 
 `mcp_domain` deploys the MCP server that AI assistants (Claude, ChatGPT, Cursor, Gemini) connect

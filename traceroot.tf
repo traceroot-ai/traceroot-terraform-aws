@@ -296,6 +296,14 @@ EOT
   chart_carries_sql_gateway   = try(local._chart_v >= 1001000, true)
   chart_carries_agentid_oauth = try(local._chart_v >= 1001003, true)
   chart_carries_mcp           = try(local._chart_v >= 1002000, true)
+
+  # Verification must attest the explicit cache lock introduced in stable chart 1.2.3.
+  _verify_chart = try([for part in regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\+[0-9A-Za-z.-]+)?$", var.traceroot_helm_chart_version) : tonumber(part)], [])
+  chart_verifies_gateway_cache = try(
+    local._verify_chart[0] > 1 || (local._verify_chart[0] == 1 && (
+      local._verify_chart[1] > 2 || (local._verify_chart[1] == 2 && local._verify_chart[2] >= 3)
+    )), false
+  )
 }
 
 resource "helm_release" "traceroot" {
@@ -324,6 +332,7 @@ resource "helm_release" "traceroot" {
     local.additional_env_values,
     local.clickhouse_log_table_overrides,
     local.sql_gateway_values,
+    var.verify_sql_gateway ? yamlencode({ sqlGateway = { verify = true } }) : "",
     local.mcp_values,
     local.web_proxy_values,
   ])
@@ -342,6 +351,10 @@ resource "helm_release" "traceroot" {
     precondition {
       condition     = !var.enable_sql_gateway || local.chart_carries_sql_gateway
       error_message = "enable_sql_gateway requires a traceroot chart that provides the provisioning hooks (1.1.0 or later); ${var.traceroot_helm_chart_version} would silently ignore it."
+    }
+    precondition {
+      condition     = !var.verify_sql_gateway || (var.enable_sql_gateway && local.chart_verifies_gateway_cache)
+      error_message = "verify_sql_gateway requires enable_sql_gateway = true and a pinned stable traceroot chart version of 1.2.3 or later to verify the query-cache lock."
     }
     precondition {
       condition     = var.mcp_domain == "" || var.domain != ""
