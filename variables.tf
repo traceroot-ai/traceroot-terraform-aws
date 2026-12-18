@@ -158,6 +158,13 @@ variable "enable_sql_gateway" {
   default     = false
 }
 
+variable "verify_sql_gateway" {
+  description = "Run the Helm verification hook as part of installs and upgrades. Checks the gateway grants, profile limits and explicit query-cache lock. Requires enable_sql_gateway and a pinned stable chart version of 1.2.3 or later."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "clickhouse_namespace" {
   description = "Kubernetes namespace where ClickHouse will be deployed. Defaults to traceroot-{environment}."
   type        = string
