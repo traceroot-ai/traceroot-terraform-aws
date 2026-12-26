@@ -121,6 +121,20 @@ variable "ingest_noncurrent_version_expiration_days" {
 }
 
 # --- Helm ---
+variable "manage_app_release" {
+  description = "Install and manage the traceroot application Helm release with Terraform. Set false for a new environment whose release is managed externally (e.g. GitOps). Do not turn this off for an existing Terraform-managed release without a reviewed ownership migration."
+  type        = bool
+  default     = true
+  nullable    = false
+}
+
+variable "external_app_ingress_ready" {
+  description = "When manage_app_release is false, enable ALB discovery, DNS aliases and ALB alarms after the externally managed application ingress and target groups exist. Ignored when Terraform manages the release."
+  type        = bool
+  default     = false
+  nullable    = false
+}
+
 variable "traceroot_helm_chart_repository" {
   description = "Helm repository serving the traceroot chart"
   type        = string
