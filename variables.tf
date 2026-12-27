@@ -26,6 +26,11 @@ variable "environment" {
 variable "image_tag" {
   description = "Docker image tag for all services. Must be a git SHA (e.g. sha-abc1234). Never use 'latest' — the daily CI build overwrites it."
   type        = string
+
+  validation {
+    condition     = length(trimspace(var.image_tag)) > 0 && lower(var.image_tag) != "latest"
+    error_message = "image_tag must not be empty or 'latest'. Use a git SHA tag (e.g. sha-abc1234) so the deployed image is pinned and reproducible."
+  }
 }
 
 variable "aws_region" {
