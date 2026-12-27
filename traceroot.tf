@@ -130,8 +130,6 @@ s3:
 
 clickhouse:
   deploy: true
-  image:
-    repository: bitnamilegacy/clickhouse
   auth:
     username: default
     existingSecret: "traceroot"
@@ -337,7 +335,7 @@ resource "helm_release" "traceroot" {
     local.web_proxy_values,
   ])
 
-  # Ensure global.security.allowInsecureImages is set for bitnamilegacy images
+  # The ClickHouse subchart refuses any image outside docker.io/bitnami unless this is set
   set {
     name  = "global.security.allowInsecureImages"
     value = "true"
