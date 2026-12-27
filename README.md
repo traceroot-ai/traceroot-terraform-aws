@@ -28,6 +28,98 @@ Pin `ref` to a tag rather than tracking `main`, so environments upgrade delibera
 See [`examples/quickstart`](examples/quickstart) for a runnable example and
 [`variables.tf`](variables.tf) for every input.
 
+## Externally managed application releases (GitOps)
+
+For **new environments**, set `manage_app_release = false` to provision the AWS infrastructure,
+application namespace and (by default) Kubernetes Secrets without installing the application
+Helm release. The AWS Load Balancer Controller remains Terraform-managed.
+
+Existing deployments need no changes: `manage_app_release` defaults to `true`. The module
+includes a `moved` block for the change to the Helm resource's state address.
+
+> **Do not toggle `manage_app_release` to `false` on an existing Terraform-managed release.**
+> Terraform would plan to destroy the release. Transferring a live release (and any existing
+> Secrets) to another controller requires a separate, reviewed state and ownership migration.
+> Do not apply a plan that destroys the existing application, DNS records or storage.
+
+### 1. Provision infrastructure before the application
+
+Using the same module inputs as the normal quickstart, set:
+
+```hcl
+manage_app_release         = false
+external_app_ingress_ready = false
+```
+
+Keep your pinned `image_tag` and `traceroot_helm_chart_version` for the initial chart configuration.
+Review the Terraform plan before applying it. A custom domain's DNS zone and certificate are still
+provisioned, but ALB lookup, DNS aliases and ALB alarms wait until the external ingress exists.
+
+### 2. Pass the chart values to your release controller
+
+The module's `external_helm_values` output contains the same ordered YAML documents as the
+Terraform-managed release, including its global image override. If consuming this as a child
+module, expose the output in your root configuration:
+
+```hcl
+output "external_helm_values" {
+  value     = module.traceroot.external_helm_values
+  sensitive = true
+}
+```
+
+The output may contain secrets (for example, literal `additional_env` values). Treat it as
+sensitive and never commit the raw output or rendered manifests to Git. To inspect the initial
+configuration locally, export to a private temporary directory and render the pinned chart:
+
+```bash
+# Bash; run from the Terraform root after provisioning the new infrastructure.
+set -euo pipefail
+umask 077
+values_dir=$(mktemp -d)
+trap 'rm -rf "$values_dir"' EXIT
+terraform output -json external_helm_values | python3 -c '
+import json, pathlib, sys
+for i, document in enumerate(json.load(sys.stdin)):
+    pathlib.Path(sys.argv[1], f"values-{i:02}.yaml").write_text(document)
+' "$values_dir"
+
+value_args=()
+for file in "$values_dir"/values-*.yaml; do
+  value_args+=(-f "$file")
+done
+# Substitute your configured chart repository (traceroot_helm_chart_repository),
+# chart version (traceroot_helm_chart_version), and application namespace.
+# The values below are examples.
+helm template traceroot traceroot \
+  --repo https://traceroot-ai.github.io/traceroot-k8s \
+  --version 1.1.2 --namespace traceroot-staging \
+  "${value_args[@]}" > "$values_dir/rendered.yaml"
+```
+
+Configure your external Helm controller (such as Flux) to use this same chart and release name
+(`traceroot`), namespace and ordered values. Preserve the namespace and release name because the
+pre-provisioned ClickHouse PVs and ALB target group discovery depend on the existing names. Store
+non-secret settings in your GitOps repository, and reference Kubernetes Secrets or an encrypted
+secret source for sensitive values. Do not re-export Terraform values on every deploy; the external
+controller now owns image tags and application settings. Keep the chart version compatible with
+any enabled features (such as the SQL gateway or hosted MCP server).
+
+### 3. Enable DNS aliases and ALB monitoring
+
+Once the external controller has installed the chart and the ALB and both application target
+groups exist, set `external_app_ingress_ready = true` and review an updated Terraform plan.
+With a custom domain, this enables ALB discovery, Route53 aliases (including an in-zone MCP
+hostname if configured) and ALB alarms. It does not re-enable the application Helm release.
+Without a custom domain, the flag has no effect. For externally managed releases,
+`helm_release_status` and `image_tag` are absent/null rather than reporting an unowned deployment.
+
+This option is a first step toward GitOps, not a complete Flux/Argo CD installation. Secrets remain
+Terraform-managed unless `manage_app_secrets = false` is configured separately; that mode requires
+providing the chart's expected Secrets externally before installing the chart. Controller bootstrap,
+secret migration, image automation and moving existing release ownership are not part of this option.
+The external deploy pipeline must also maintain the ECR `deployed` image tags described below.
+
 ## Secrets
 
 This module **generates** the application's internal secrets (session signing, internal API,

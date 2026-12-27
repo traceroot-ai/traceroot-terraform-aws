@@ -48,9 +48,15 @@ resource "aws_acm_certificate_validation" "app" {
   validation_record_fqdns = [for record in aws_route53_record.cert_validation : record.fqdn]
 }
 
+# The external release does not exist on the initial infrastructure apply.
+# Keep certificate provisioning independent of the later ALB lookup.
+locals {
+  app_ingress_ready = var.domain != "" && (var.manage_app_release || var.external_app_ingress_ready)
+}
+
 # Discover the ALB created by AWS Load Balancer Controller
 data "aws_lb" "ingress" {
-  count = var.domain != "" ? 1 : 0
+  count = local.app_ingress_ready ? 1 : 0
 
   tags = {
     "elbv2.k8s.aws/cluster"    = var.name
@@ -62,7 +68,7 @@ data "aws_lb" "ingress" {
 
 # Route53 A record pointing domain to ALB
 resource "aws_route53_record" "app" {
-  count   = var.domain != "" ? 1 : 0
+  count   = local.app_ingress_ready ? 1 : 0
   zone_id = aws_route53_zone.app[0].zone_id
   name    = var.domain
   type    = "A"
@@ -118,7 +124,7 @@ resource "aws_acm_certificate_validation" "mcp" {
 }
 
 resource "aws_route53_record" "mcp" {
-  count   = local.mcp_in_app_zone ? 1 : 0
+  count   = local.mcp_in_app_zone && local.app_ingress_ready ? 1 : 0
   zone_id = aws_route53_zone.app[0].zone_id
   name    = var.mcp_domain
   type    = "A"

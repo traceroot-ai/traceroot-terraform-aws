@@ -290,34 +290,8 @@ sqlGateway:
   enabled: true
 EOT
 
-  # Chart version as one comparable number (1.1.3 -> 1001003); unreadable versions are not blocked.
-  _chart_semver               = try(regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)", var.traceroot_helm_chart_version), null)
-  _chart_v                    = try(local._chart_semver[0] * 1000000 + local._chart_semver[1] * 1000 + local._chart_semver[2], null)
-  chart_carries_sql_gateway   = try(local._chart_v >= 1001000, true)
-  chart_carries_agentid_oauth = try(local._chart_v >= 1001003, true)
-  chart_carries_mcp           = try(local._chart_v >= 1002000, true)
-
-  # Verification must attest the explicit cache lock introduced in stable chart 1.2.3.
-  _verify_chart = try([for part in regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\+[0-9A-Za-z.-]+)?$", var.traceroot_helm_chart_version) : tonumber(part)], [])
-  chart_verifies_gateway_cache = try(
-    local._verify_chart[0] > 1 || (local._verify_chart[0] == 1 && (
-      local._verify_chart[1] > 2 || (local._verify_chart[1] == 2 && local._verify_chart[2] >= 3)
-    )), false
-  )
-}
-
-resource "helm_release" "traceroot" {
-  name = "traceroot"
-
-  # Published from github.com/traceroot-ai/traceroot-k8s via chart-releaser.
-  # Pinned by version so an environment upgrades deliberately, never by drift.
-  repository = var.traceroot_helm_chart_repository
-  chart      = "traceroot"
-  version    = var.traceroot_helm_chart_version
-
-  namespace = kubernetes_namespace.app.metadata[0].name
-
-  values = compact([
+  # Keep the same ordered values for Terraform-managed and external releases.
+  traceroot_helm_values = compact([
     local.traceroot_values,
     local.ingress_values,
     local.github_values,
@@ -337,6 +311,53 @@ resource "helm_release" "traceroot" {
     local.web_proxy_values,
   ])
 
+  # Chart version as one comparable number (1.1.3 -> 1001003); unreadable versions are not blocked.
+  _chart_semver               = try(regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)", var.traceroot_helm_chart_version), null)
+  _chart_v                    = try(local._chart_semver[0] * 1000000 + local._chart_semver[1] * 1000 + local._chart_semver[2], null)
+  chart_carries_sql_gateway   = try(local._chart_v >= 1001000, true)
+  chart_carries_agentid_oauth = try(local._chart_v >= 1001003, true)
+  chart_carries_mcp           = try(local._chart_v >= 1002000, true)
+
+  # Verification must attest the explicit cache lock introduced in stable chart 1.2.3.
+  _verify_chart = try([for part in regex("^v?(\\d+)\\.(\\d+)\\.(\\d+)(?:\\+[0-9A-Za-z.-]+)?$", var.traceroot_helm_chart_version) : tonumber(part)], [])
+  chart_verifies_gateway_cache = try(
+    local._verify_chart[0] > 1 || (local._verify_chart[0] == 1 && (
+      local._verify_chart[1] > 2 || (local._verify_chart[1] == 2 && local._verify_chart[2] >= 3)
+    )), false
+  )
+
+  # Older charts silently ignore values they do not support. Check these settings
+  # for both Terraform releases and the external bootstrap values.
+  app_release_configuration_errors = compact([
+    (!var.enable_sql_gateway || local.chart_carries_sql_gateway) ? "" : "enable_sql_gateway requires a traceroot chart that provides the provisioning hooks (1.1.0 or later); ${var.traceroot_helm_chart_version} would silently ignore it.",
+    (!var.verify_sql_gateway || (var.enable_sql_gateway && local.chart_verifies_gateway_cache)) ? "" : "verify_sql_gateway requires enable_sql_gateway = true and a pinned stable traceroot chart version of 1.2.3 or later to verify the query-cache lock.",
+    (var.mcp_domain == "" || var.domain != "") ? "" : "mcp_domain needs domain: the OAuth issuer and the MCP certificate are derived from the app's own hostname.",
+    (var.mcp_domain == "" || var.mcp_domain != var.domain) ? "" : "mcp_domain must differ from domain: the MCP server takes every path on its own hostname.",
+    (!local.mcp_enabled || local.chart_carries_mcp) ? "" : "mcp_domain requires traceroot chart 1.2.0 or later; ${var.traceroot_helm_chart_version} would silently ignore it.",
+    (var.agentid_oauth_client_id == "" || local.chart_carries_agentid_oauth) ? "" : "agentid_oauth_client_id requires traceroot chart 1.1.3 or later; ${var.traceroot_helm_chart_version} would silently ignore it.",
+  ])
+}
+
+# Preserve the state address of existing installations when introducing count.
+moved {
+  from = helm_release.traceroot
+  to   = helm_release.traceroot[0]
+}
+
+resource "helm_release" "traceroot" {
+  count = var.manage_app_release ? 1 : 0
+  name  = "traceroot"
+
+  # Published from github.com/traceroot-ai/traceroot-k8s via chart-releaser.
+  # Pinned by version so an environment upgrades deliberately, never by drift.
+  repository = var.traceroot_helm_chart_repository
+  chart      = "traceroot"
+  version    = var.traceroot_helm_chart_version
+
+  namespace = kubernetes_namespace.app.metadata[0].name
+
+  values = local.traceroot_helm_values
+
   # Ensure global.security.allowInsecureImages is set for bitnamilegacy images
   set {
     name  = "global.security.allowInsecureImages"
@@ -344,33 +365,9 @@ resource "helm_release" "traceroot" {
   }
 
   lifecycle {
-    # Older charts have no sqlGateway key. Helm silently drops values a chart does
-    # not declare, so without this the flag would appear to apply while delivering
-    # no gateway at all -- having granted access management and written two unused
-    # passwords on the way.
     precondition {
-      condition     = !var.enable_sql_gateway || local.chart_carries_sql_gateway
-      error_message = "enable_sql_gateway requires a traceroot chart that provides the provisioning hooks (1.1.0 or later); ${var.traceroot_helm_chart_version} would silently ignore it."
-    }
-    precondition {
-      condition     = !var.verify_sql_gateway || (var.enable_sql_gateway && local.chart_verifies_gateway_cache)
-      error_message = "verify_sql_gateway requires enable_sql_gateway = true and a pinned stable traceroot chart version of 1.2.3 or later to verify the query-cache lock."
-    }
-    precondition {
-      condition     = var.mcp_domain == "" || var.domain != ""
-      error_message = "mcp_domain needs domain: the OAuth issuer and the MCP certificate are derived from the app's own hostname."
-    }
-    precondition {
-      condition     = var.mcp_domain == "" || var.mcp_domain != var.domain
-      error_message = "mcp_domain must differ from domain: the MCP server takes every path on its own hostname."
-    }
-    precondition {
-      condition     = !local.mcp_enabled || local.chart_carries_mcp
-      error_message = "mcp_domain requires traceroot chart 1.2.0 or later; ${var.traceroot_helm_chart_version} would silently ignore it."
-    }
-    precondition {
-      condition     = var.agentid_oauth_client_id == "" || local.chart_carries_agentid_oauth
-      error_message = "agentid_oauth_client_id requires traceroot chart 1.1.3 or later; ${var.traceroot_helm_chart_version} would silently ignore it."
+      condition     = length(local.app_release_configuration_errors) == 0
+      error_message = join("\n", local.app_release_configuration_errors)
     }
   }
 

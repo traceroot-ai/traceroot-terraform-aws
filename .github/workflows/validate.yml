@@ -14,6 +14,8 @@ jobs:
       - run: terraform fmt -check -recursive
       - run: terraform init -backend=false
       - run: terraform validate
+      - name: Check external application release conditions
+        run: python3 tests/check_external_helm.py
       - name: Validate the example consumes the module cleanly
         working-directory: examples/quickstart
         run: |

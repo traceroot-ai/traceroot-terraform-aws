@@ -77,13 +77,28 @@ output "nameservers" {
 }
 
 output "image_tag" {
-  description = "Docker image tag deployed"
-  value       = var.image_tag
+  description = "Docker image tag deployed by Terraform; null for external releases"
+  value       = var.manage_app_release ? var.image_tag : null
 }
 
 output "helm_release_status" {
-  description = "Helm release status"
-  value       = helm_release.traceroot.status
+  description = "Terraform-managed Helm release status; null for external releases"
+  value       = one(helm_release.traceroot[*].status)
+}
+
+# These documents are ordered, as in the Helm provider's values argument.
+# additionalEnv can carry literal secrets; never expose these values as a public output.
+output "external_helm_values" {
+  description = "Ordered Helm YAML value documents for bootstrapping an external release; null when Terraform manages the release. Treat as sensitive."
+  sensitive   = true
+  value = var.manage_app_release ? null : concat(local.traceroot_helm_values, [
+    yamlencode({ global = { security = { allowInsecureImages = true } } }),
+  ])
+
+  precondition {
+    condition     = var.manage_app_release || length(local.app_release_configuration_errors) == 0
+    error_message = join("\n", local.app_release_configuration_errors)
+  }
 }
 
 output "mcp_url" {

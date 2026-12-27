@@ -5,10 +5,10 @@
 # The ALB is created by the AWS Load Balancer Controller from the chart's
 # Ingress, not by Terraform, so it and its target groups are discovered by the
 # tags the controller stamps on them. Only wired up when a custom domain is
-# set, mirroring data.aws_lb.ingress in dns.tf.
+# set and the app ingress is ready, mirroring data.aws_lb.ingress in dns.tf.
 
 locals {
-  alb_monitoring_enabled = var.domain != ""
+  alb_monitoring_enabled = local.app_ingress_ready
 
   # One target group per Ingress backend. The controller tags each with
   # ingress.k8s.aws/resource = "<namespace>/<ingress>-<service>:<port>".
