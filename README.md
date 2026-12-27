@@ -88,7 +88,9 @@ value_args=()
 for file in "$values_dir"/values-*.yaml; do
   value_args+=(-f "$file")
 done
-# Substitute the chart version and namespace selected for this environment.
+# Substitute your configured chart repository (traceroot_helm_chart_repository),
+# chart version (traceroot_helm_chart_version), and application namespace.
+# The values below are examples.
 helm template traceroot traceroot \
   --repo https://traceroot-ai.github.io/traceroot-k8s \
   --version 1.1.2 --namespace traceroot-staging \

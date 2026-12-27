@@ -23,7 +23,7 @@ environment = "staging"
 # New environments only: skip Terraform's application Helm release for GitOps.
 # Do not flip manage_app_release on an existing deployment (would plan destruction).
 # manage_app_release = false
-# After the external application ingress and target groups exist:
+# When using a custom domain, after the external application ingress and target groups exist:
 # external_app_ingress_ready = true
 
 # Name prefix for all AWS resources — must be unique per environment in the same account.
