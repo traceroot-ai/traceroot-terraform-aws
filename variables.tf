@@ -28,8 +28,8 @@ variable "image_tag" {
   type        = string
 
   validation {
-    condition     = length(trimspace(var.image_tag)) > 0 && lower(var.image_tag) != "latest"
-    error_message = "image_tag must not be empty or 'latest'. Use a git SHA tag (e.g. sha-abc1234) so the deployed image is pinned and reproducible."
+    condition     = can(regex("^sha-[0-9a-f]+$", var.image_tag))
+    error_message = "image_tag must be a git SHA tag (e.g. sha-abc1234) so the deployed image is pinned and reproducible."
   }
 }
 
